@@ -205,7 +205,15 @@ for group_ID in group_names:
         #-----------------------------------------------------------------------------------
         # calculate the moments (i.e. means and uncentered variances) computed among nearest neighbors in PCA space
         #-----------------------------------------------------------------------------------
-        scv.pp.moments(adata)
+        # use_rep/n_pcs/n_neighbors passed explicitly so the neighbor graph scv.pp.moments()
+        # computes internally is built on the Seurat-computed, variable-feature-selected,
+        # scaled spliced PCA (X_pca_spliced, 13.2) rather than a fresh PCA scv.pp.moments()
+        # would otherwise compute on its own from adata.X (the full, unscaled,
+        # non-variable-feature-selected gene matrix) - same class of fix as
+        # 13.3-run_scanpy_paga_fdg_cell.py. Note: scv.pp.moments() does NOT respect a
+        # neighbor graph pre-computed via a separate sc.pp.neighbors() call - it always
+        # recomputes its own internally, so use_rep must be passed directly here.
+        scv.pp.moments(adata, n_pcs=pcs_value, n_neighbors=neighbours_value, use_rep='X_pca_spliced')
 
         #-----------------------------------------------------------------------------------
         # compute the dynamical model and velocities
