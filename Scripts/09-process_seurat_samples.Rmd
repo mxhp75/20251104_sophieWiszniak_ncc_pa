@@ -1,5 +1,5 @@
 ---
-title: "Sample level embeddings"
+title: "09-process_seurat_samples"
 author: "Melanie Smith"
 date: "2026-02-13"
 output: html_document
@@ -75,17 +75,19 @@ save_plots <- TRUE
 # Load required Seurat object
 
 ```{r}
-seurat_obj <- readRDS(file.path(project_repo_dir, "outDir", "09-rna_velocity", paste0(sample_ID, ".rds")))
+full_seurat_obj <- readRDS(file.path(project_repo_dir, "outDir", "06-cluster_marker_genes", "final_interesting_cells_0.6.rds"))
 
-stopifnot(inherits(seurat_obj, "Seurat"))
+stopifnot(inherits(full_seurat_obj, "Seurat"))
 
-Idents(seurat_obj) <- "seurat_clusters"
-Idents(seurat_obj) <- factor(Idents(seurat_obj))
-DefaultAssay(seurat_obj) <- "RNA"
+Idents(full_seurat_obj) <- "seurat_clusters"
+Idents(full_seurat_obj) <- factor(Idents(full_seurat_obj))
+DefaultAssay(full_seurat_obj) <- "RNA"
 
 # Save the existing Seurat clusters
-seurat_obj$full_dataset_clusters <- seurat_obj$seurat_clusters
+full_seurat_obj$full_dataset_clusters <- full_seurat_obj$seurat_clusters
 
+# Subset to the current sample
+seurat_obj <- subset(full_seurat_obj, subset = orig.ident == sample_ID)
 
 ```
 
