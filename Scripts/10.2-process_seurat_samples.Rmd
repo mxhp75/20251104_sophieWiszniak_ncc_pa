@@ -1,5 +1,5 @@
 ---
-title: "Sample level embeddings and save"
+title: "10.2-process_seurat_samples"
 author: "Melanie Smith"
 date: "2026-08-18"
 output: html_document
@@ -625,7 +625,7 @@ for (sample_ID in sample_names) {
       name = "Expression"
     ) &
     plot_annotation(
-      title = paste0(sample_ID, " Mesenchymal lineage markers"),
+      title = paste0(sample_ID, " Myocardial lineage markers"),
       caption = paste0("no cc - re_embed - sample level")
     ) &
     theme_bw(base_size = 14) &
