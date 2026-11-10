@@ -1,5 +1,5 @@
 ---
-title: "Subset Seurat object and save"
+title: "10.1-subset_seurat_orig_ident"
 author: "Melanie Smith"
 date: "2026-08-17"
 output: html_document
