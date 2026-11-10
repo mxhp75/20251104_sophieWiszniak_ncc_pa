@@ -95,10 +95,10 @@ seurat_obj <- subset(full_seurat_obj, subset = orig.ident == sample_ID)
 
 ```{r}
 celltype_cols <- c("Myocardium" = "#E41A1C",
-                   "VSMC" = "#377EB8", 
-                   "Epicardium" = "#4DAF4A",
-                   "Mesenchyme" = "#984EA3", 
-                   "Endocardium" = "#FF7F00",
+                   "VSMC" = "#984EA3",
+                   "Endocardium" = "#377EB8",
+                   "Epicardium" = "#FF7F00",
+                   "Mesenchyme" = "#4DAF4A",
                    "Other/Unknown" = "grey70")
 
 epicardial_genes <- c("Wt1", "Upk3b", "Apela", "Upk1b", "Aldh1a2")
