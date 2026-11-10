@@ -1,5 +1,5 @@
 ---
-title: "gene_expression_gsea_genotype_cellcycle"
+title: "09-gsea_genotype_cellcycle"
 author: "Melanie Smith"
 date: "`r Sys.Date()`"
 output: html_document
@@ -47,7 +47,7 @@ project_name     <- "20251104_sophieWiszniak_ncc_pa"
 base_repo_dir    <- "/home/melanie-smith/workDir/sophieWiszniak"
 project_repo_dir <- file.path(base_repo_dir, project_name)
 
-# Input: DE results from script 08
+# Input: DE results from script 07
 de_dir <- file.path(project_repo_dir, "outDir", "07-gene_expression_de_genotype_cellcycle")
 
 # Output: GSEA results go to their own directory
@@ -78,7 +78,7 @@ n_top_terms <- 20
 
 # Load DE results from CSV
 
-Rebuilds `all_de_results` from saved CSVs from script 08
+Rebuilds `all_de_results` from saved CSVs from script 07
 
 ```{r}
 all_de_results <- list()
