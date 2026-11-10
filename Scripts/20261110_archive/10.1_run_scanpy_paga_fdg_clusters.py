@@ -3,7 +3,7 @@
 
 =================
 
-This script takes a filtered and normalised Seurat object, converted previously to a .5had file, and generates the paga graph (coarse-grained connectivity map between cell type clusters) and uses this information generate the FDG projections
+This script takes a filtered and normalised Seurat object, converted previously to a .h5ad file, and generates the paga graph (coarse-grained connectivity map between cell type clusters) and uses this information generate the FDG projections
 Here I use Seurat clusters rather than cell types when running paga
 
 Author: Melanie Smith
