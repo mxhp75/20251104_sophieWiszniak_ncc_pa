@@ -10,7 +10,7 @@ knitr::opts_chunk$set(echo = TRUE)
 ```
 
 Purpose: log2 proportion ratio bootstrap plots (same style/methodology as
-slide 10's original composition plot and `09-bootstrap-test-subtype-proportions.Rmd`),
+slide 10's original composition plot and `16-bootstrap-test-subtype-proportions.Rmd`),
 but using the combined 13-level cell-type/subtype label from
 `16-celltype_subtype_composition_barchart.Rmd` - Myocardium/VSMC/Epicardium
 as-is, Endocardium and Mesenchyme broken into their subtypes - tested as one
@@ -20,7 +20,7 @@ worked (its source script was never found/tracked - this replicates the
 same design with subtypes substituted in for Endocardium/Mesenchyme).
 
 Same pseudo-replicate bootstrap design as `08.1e-bootstrap-test-celltype-proportions-cell-cycle.Rmd` /
-`09-bootstrap-test-subtype-proportions.Rmd`: 100 bootstraps, 3
+`16-bootstrap-test-subtype-proportions.Rmd`: 100 bootstraps, 3
 pseudo-replicates per genotype, `speckle::propeller(transform = "asin")`.
 Combined (all stages) and by-stage (e11/e12) versions.
 
@@ -144,7 +144,7 @@ table(meta$composite_celltype, meta$genotype)
 
 # Bootstrap helper functions
 
-- Identical logic to `09-bootstrap-test-subtype-proportions.Rmd`.
+- Identical logic to `16-bootstrap-test-subtype-proportions.Rmd`.
 
 ```{r bootstrap-helpers}
 assign_pseudo_replicates_genotype <- function(meta_subset, n_reps, genotypes) {
@@ -244,7 +244,7 @@ run_bootstrap_propeller <- function(meta, cluster_col = "composite_celltype", n_
   list(raw_results = raw_results_df, summary = summary_df)
 }
 
-# shared plot builder - identical logic to 09-bootstrap-test-subtype-proportions.Rmd,
+# shared plot builder - identical logic to 16-bootstrap-test-subtype-proportions.Rmd,
 # including the non-finite / extreme-outlier filter before plotting
 make_bootstrap_plot <- function(raw_results, title, outlier_fence = 3) {
 

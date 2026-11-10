@@ -3,7 +3,7 @@
 Export per-cell metadata (sample, genotype, stage, endocardial subtype,
 mesenchyme subtype) from the merged (all 4 samples) endocardium + mesenchyme
 velocity object, for the R bootstrap propeller test on subtype proportions
-(09-bootstrap-test-subtype-proportions.Rmd).
+(16-bootstrap-test-subtype-proportions.Rmd).
 
 Endocardial subtype is read directly from 14.5's saved per-cell assignment
 CSV. Mesenchyme subtype has no equivalent per-cell file (14.8 only saved the

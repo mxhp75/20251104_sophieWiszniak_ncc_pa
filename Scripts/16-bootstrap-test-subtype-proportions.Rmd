@@ -1,5 +1,5 @@
 ---
-title:  "bootstrap endocardial / mesenchyme subtype proportions"
+title:  "16-bootstrap-test-subtype-proportions"
 author: "Melanie Smith"
 date:   "2026-10-21"
 output: html_document
