@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-
+13.3-run_scanpy_paga_fdg_cell
 =================
 
 This script takes the spliced/unspliced Endocardium + Mesenchyme genotype-group
@@ -42,8 +42,6 @@ import warnings
 #   Params
 #-----------------------------------------------------------------------------------
 
-fPCA = 50  # no. of PCs to compute once per group - covers all tested n_pcs values below
-
 group_names = ["control", "ko"]
 
 base_dir = "/home/melanie-smith/workDir/sophieWiszniak/20251104_sophieWiszniak_ncc_pa/outDir/13-rna_velocity"
@@ -55,7 +53,7 @@ out_dir  = "/home/melanie-smith/workDir/sophieWiszniak/20251104_sophieWiszniak_n
 # archived version of this script.
 count_level = "spliced_unspliced"
 
-pc_range = [10, 15, 20, 30]         # PCs considered - sliced from the single fPCA-component PCA
+pc_range = [10, 15, 20, 30]         # PCs considered - sliced from X_pca_spliced (50 dims available)
 neighbour_range = [15, 25, 30, 50]
 
 #-----------------------------------------------------------------------------------
@@ -81,8 +79,12 @@ for group_ID in group_names:
     # levels cause an out-of-bounds index in sc.pl.paga() - drop them first.
     adata.obs["new_celltypes"] = adata.obs["new_celltypes"].cat.remove_unused_categories()
 
-    # Compute PCA once with enough components (50) to cover all tested n_pcs values
-    sc.tl.pca(adata, svd_solver='arpack', n_comps=fPCA)
+    # REMOVED: sc.tl.pca() call removed to preserve the pre-computed spliced
+    # PCA from Seurat (X_pca_spliced, 13.2). Running sc.tl.pca() here would
+    # compute a fresh PCA on the full, unscaled, non-variable-feature-selected
+    # gene matrix in adata.X, discarding the variable feature selection and
+    # scaling performed in Seurat (see 10.4-run_scanpy_paga_fdg_cell.py for
+    # the same fix applied to the per-sample pipeline).
 
     # Create output directory if it doesn't exist
     save_dir = os.path.join(out_dir, group_ID, "scanpy_output", "celltypes")
@@ -99,7 +101,9 @@ for group_ID in group_names:
             try:
                 adata_test = adata.copy()
 
-                sc.pp.neighbors(adata_test, n_pcs=n_pcs, n_neighbors=n_neighbours)
+                # use_rep points to the Seurat-computed, variable-feature-selected,
+                # scaled spliced PCA (X_pca_spliced); n_pcs slices its first n dims
+                sc.pp.neighbors(adata_test, n_pcs=n_pcs, n_neighbors=n_neighbours, use_rep='X_pca_spliced')
 
                 # Compute PAGA connectivities - kept regardless of whether the
                 # diagnostic plot below succeeds, since the connectivity value
@@ -147,7 +151,7 @@ for group_ID in group_names:
                 # PCA-based start, and using the same, PAGA-independent
                 # initialisation for both groups keeps them directly
                 # comparable regardless of how strong their PAGA connectivity is.
-                sc.tl.draw_graph(adata_test, init_pos="X_pca")
+                sc.tl.draw_graph(adata_test, init_pos="X_pca_spliced")
                 sc.pl.embedding(
                     adata_test,
                     basis='draw_graph_fa',  # explicit basis (no X_ prefix needed)
