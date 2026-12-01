@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Endocardial subtype annotation (Sophie's marker scheme)
+13.6-endocardial_subtype_annotation
 =================
+Endocardial subtype annotation (Sophie's marker scheme)
 
 Scores the four Endocardium subtype marker signatures Sophie described by
 email (from her own inspection of the full merged dataset), checks them
