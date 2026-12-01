@@ -206,7 +206,10 @@ for group_ID in group_names:
         adata.obs["endocardial_subtype"] = subtype_df.loc[adata.obs_names, "endocardial_subtype"].values
 
         arterial_mask = (adata.obs["endocardial_subtype"] == "Arterial").values
-        mesenchyme_mask = (adata.obs["new_celltypes"] == "Mesenchyme").values
+        mesenchyme_mask = (
+            (adata.obs["new_celltypes"] == "Mesenchyme").values
+            & adata.obs[cluster_column].astype(str).isin(real_clusters).values
+        )
 
         conn = adata.obsp["connectivities"]
         arterial_to_mesenchyme = conn[arterial_mask][:, mesenchyme_mask]
@@ -222,9 +225,15 @@ for group_ID in group_names:
         conn_summary.to_csv(os.path.join(conn_dir, f"{group_ID}_arterial_mesenchyme_connectivity.csv"))
 
         target_cluster = conn_summary.index[0]
+        target_cluster_by_mean = conn_summary.sort_values("mean_conn_per_cell", ascending=False).index[0]
         print(f"Arterial-Endocardium connects most strongly to Mesenchyme cluster {target_cluster} "
               f"(total connectivity {conn_summary['sum'].iloc[0]:.2f}, "
               f"next-highest {conn_summary['sum'].iloc[1]:.2f})")
+        if target_cluster_by_mean != target_cluster:
+            print(f"NOTE: ranking by mean connectivity per cell instead gives cluster "
+                  f"{target_cluster_by_mean} ({conn_summary.loc[target_cluster_by_mean, 'cluster_size']:.0f} cells) "
+                  f"as the strongest target - total connectivity is biased toward larger clusters, "
+                  f"so the two rankings can disagree")
         print(conn_summary)
 
         # Bar plot of total connectivity by cluster
