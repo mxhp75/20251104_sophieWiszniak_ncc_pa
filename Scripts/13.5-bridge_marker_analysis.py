@@ -31,9 +31,9 @@ Outputs per group (outDir/13-rna_velocity/{group}/bridge_markers/):
     latent-time quantile bins, plus a summary CSV
   - featureplots_fdg/    - FDG FeaturePlots for the four panel scores and
     four key individual markers (Cdh5, Ecscr, Twist1, Postn)
-  - latent_time_diagnostics/ - follow-up on the ko latent-time trend bending
-    back upward past ~0.7: flags cells with latent_time > 0.7 and
-    Bridge_Endocardial > 0.3 ("reversal" cells), reports which cluster(s)
+  - latent_time_diagnostics/ - flags cells with latent_time > 0.7 and
+    Bridge_Endocardial > 0.3 ("reversal" cells: high latent_time despite a
+    still-strongly-endocardial score), reports which cluster(s)
     (see `cluster_column`) they belong to, and highlights them on FDG/UMAP
   - extremity_cluster_characterisation/ - follow-up on the reversal cells:
     identifies the cluster(s) accounting for the bulk of them (a
@@ -121,8 +121,11 @@ key_individual_markers = ["Cdh5", "Ecscr", "Twist1", "Postn"]
 zone_labels = ["Endocardial-committed", "Bridge", "Mesenchymal-committed"]
 
 # Thresholds for flagging "reversal" cells - high latent_time despite a high
-# Bridge_Endocardial score - chosen from visual inspection of the latent-time
-# trend plots (where the ko aggregate trend bends back upward past ~0.7)
+# Bridge_Endocardial score. Originally chosen from visual inspection of a
+# latent-time trend plot showing the ko aggregate bending back upward past
+# ~0.7; that ko-specific bend did not reproduce after the 13.4 scv.pp.moments()
+# PCA fix (reversal rate converges to ~3.4% control vs 3.5% ko) - thresholds
+# kept as a general-purpose QC flag, not evidence of a genotype difference
 reversal_lt_threshold    = 0.7
 reversal_score_threshold = 0.3
 
@@ -282,8 +285,9 @@ for group_ID in group_names:
         # ------------------------------------------------------------------
         # Latent-time diagnostics - do late-latent-time, high-Bridge_Endocardial
         # ("reversal") cells map to a genuine spatial/cluster subpopulation,
-        # or are they scattered noise? Follow-up investigation prompted by
-        # the ko latent-time trend bending back upward past ~0.7.
+        # or are they scattered noise? Originally prompted by an apparent
+        # ko-specific upward bend in the latent-time trend past ~0.7, which
+        # did not reproduce after the 13.4 fix (see reversal_lt_threshold above).
         # ------------------------------------------------------------------
         lt_diag_dir = os.path.join(bridge_dir, "latent_time_diagnostics")
         os.makedirs(lt_diag_dir, exist_ok=True)
