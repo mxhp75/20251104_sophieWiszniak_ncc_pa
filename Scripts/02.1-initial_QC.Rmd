@@ -503,6 +503,29 @@ joined@meta.data %>%
   see::scale_fill_okabeito() +
   theme_bw()
 
+# Expression doublet
+joined@meta.data %>%
+  dplyr::group_by(orig.ident, scDblFinder.class) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  group_by(orig.ident)
+
+# sex doublet
+joined@meta.data %>%
+  dplyr::group_by(orig.ident, mf_dbl_prediction.no_qc) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  group_by(orig.ident)
+
+# any doublet
+joined@meta.data %>%
+  mutate(doublet_status = if_else(
+    scDblFinder.class == "doublet" |
+      mf_dbl_prediction.no_qc == "Doublet",
+    "doublet",
+    "singlet"
+  )) %>%
+  group_by(doublet_status, orig.ident) %>%
+  summarise(n = n(), .groups = "drop")
+
 
 # Addressing Kat's comments as at 14/05/2025 ------------------------------
 
