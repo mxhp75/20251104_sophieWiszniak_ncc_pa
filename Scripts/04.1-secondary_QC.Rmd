@@ -444,6 +444,56 @@ secondary_qc_plot +
              linetype = "dashed")
 ```
 
+# Automated low-quality cluster detection
+- Flags a cluster for removal if its per-cluster median for ANY of the 4 metrics below falls outside the global MAD thresholds already computed above (`nCounts_lower`, `nFeatures_lower`, `percent_top20_upper`, `featCount_dist_upper`). Replaces the previous hardcoded cluster list - see `outDir/.../automated_low_quality_cluster_detection.csv` for the full per-cluster audit trail.
+- Clusters that are predominantly genuine Blood or Immune cells (per Sophie's manual annotation, `sophie_celltype_clean`) are protected from flagging: RBCs in particular naturally trip the top20%/featcount_dist thresholds due to hemoglobin transcript dominance, which is a real biological signature, not technical degradation. These cell types are instead removed deliberately, by marker identity, later in 06.1.
+
+```{r}
+min_cluster_size <- 50  # clusters smaller than this are excluded from auto-flagging (revisit after first run)
+blood_immune_protect_pct <- 25  # clusters with >this % of Blood/Immune-labelled cells are exempt from auto-flagging
+
+cluster_qc_summary <- re_embed_filtered@meta.data %>%
+  dplyr::group_by(seurat_clusters) %>%
+  dplyr::summarise(
+    n_cells               = dplyr::n(),
+    median_log10_nCount   = median(log10_nCount_RNA, na.rm = TRUE),
+    median_log10_nFeature = median(log10_nFeatures_RNA, na.rm = TRUE),
+    median_top20          = median(pct_counts_in_top_20_features, na.rm = TRUE),
+    median_featdist       = median(featcount_dist, na.rm = TRUE),
+    pct_blood_immune      = 100 * mean(sophie_celltype_clean %in% c("Blood", "Immune cells"), na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    nCount_outlier    = median_log10_nCount   < nCounts_lower,
+    nFeature_outlier  = median_log10_nFeature < nFeatures_lower,
+    top20_outlier     = median_top20          > percent_top20_upper,
+    featdist_outlier  = median_featdist       > featCount_dist_upper,
+    eligible_for_flagging = n_cells >= min_cluster_size,
+    protected_blood_immune = pct_blood_immune > blood_immune_protect_pct,
+    low_quality_cluster = eligible_for_flagging &
+      (nCount_outlier | nFeature_outlier | top20_outlier | featdist_outlier) &
+      !protected_blood_immune
+  ) %>%
+  dplyr::arrange(dplyr::desc(low_quality_cluster), seurat_clusters)
+
+# Table of results for manual inspection
+cluster_qc_summary
+
+# Write out for audit trail
+write_csv(cluster_qc_summary,
+          file = file.path(out_dir, "05-secondary_QC", "automated_low_quality_cluster_detection.csv"))
+
+# Cluster list used for removal later in this script
+low_quality_clusters <- cluster_qc_summary %>%
+  dplyr::filter(low_quality_cluster) %>%
+  dplyr::pull(seurat_clusters) %>%
+  as.character() %>%
+  as.integer() %>%
+  sort()
+
+low_quality_clusters
+```
+
 ## Complexity plots
 
 ```{r}
@@ -469,9 +519,9 @@ ggplot(re_embed_filtered@meta.data,
              linewidth = 1) +
   theme_bw()
 
-# Complexity plot showing only cells from clusters 3, 8, 12, 18, 21, 22, 24 (seurat_clusters)
+# Complexity plot showing only cells from the auto-flagged low-quality clusters (see low_quality_clusters)
 re_embed_filtered@meta.data %>%
-  filter(seurat_clusters %in% c(3, 8, 12, 18, 21, 22, 24)) %>%
+  filter(seurat_clusters %in% low_quality_clusters) %>%
   ggplot(aes(x = log10_nCount_RNA,
              y = log10_nFeatures_RNA,
              color = factor(seurat_clusters))) +
@@ -576,7 +626,7 @@ cat("featcount_dist_upper: ", round(qc_thresholds$featcount_dist_upper, 4), "\n\
 ```
 
 # Per-cluster MAD QC thresholds (pre-removal, before low-quality clusters dropped)
-- Same per-cluster MAD approach as the post-removal section below, but run on `re_embed_filtered` (all clusters, including 3, 8, 12, 18, 21, 22, 24) for direct before/after comparison
+- Same per-cluster MAD approach as the post-removal section below, but run on `re_embed_filtered` (all clusters, including the auto-flagged low-quality clusters: `r paste(low_quality_clusters, collapse = ", ")`) for direct before/after comparison
 
 ```{r}
 n_mad_3 <- 3    # number of MADs for nCount and nFeature deviation
@@ -616,7 +666,7 @@ p <- VlnPlot(re_embed_filtered,
   labs(title = "Per Cluster Lower nFeature QC Thresholds (pre-removal)",
        y = "nFeature_RNA",
        subtitle = paste("Threshold = median(log10(nFeature)) -", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only. Low quality clusters (3, 8, 12, 18, 21, 22, 24) NOT yet removed") +
+       caption = paste0("Filtered: <10% MT, singlets only. Low quality clusters (", paste(low_quality_clusters, collapse = ", "), ") NOT yet removed")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -696,7 +746,7 @@ p <- VlnPlot(re_embed_filtered,
   labs(title = "Per Cluster Lower nCounts QC Thresholds (pre-removal)",
        y = "nCount_RNA",
        subtitle = paste("Threshold = median(log10(nCounts)) -", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only. Low quality clusters (3, 8, 12, 18, 21, 22, 24) NOT yet removed") +
+       caption = paste0("Filtered: <10% MT, singlets only. Low quality clusters (", paste(low_quality_clusters, collapse = ", "), ") NOT yet removed")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -775,7 +825,7 @@ p <- VlnPlot(re_embed_filtered,
   labs(title = "Per Cluster Lower featcount_dist QC Thresholds (pre-removal)",
        y = "featcount_dist",
        subtitle = paste("Threshold = median(log10(featcount_dist)) +", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only. Low quality clusters (3, 8, 12, 18, 21, 22, 24) NOT yet removed") +
+       caption = paste0("Filtered: <10% MT, singlets only. Low quality clusters (", paste(low_quality_clusters, collapse = ", "), ") NOT yet removed")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -854,7 +904,7 @@ p <- VlnPlot(re_embed_filtered,
   labs(title = "Per Cluster Lower pct_counts_in_top_20_features QC Thresholds (pre-removal)",
        y = "pct_counts_in_top_20_features",
        subtitle = paste("Threshold = median(pct_counts_in_top_20_features) +", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only. Low quality clusters (3, 8, 12, 18, 21, 22, 24) NOT yet removed") +
+       caption = paste0("Filtered: <10% MT, singlets only. Low quality clusters (", paste(low_quality_clusters, collapse = ", "), ") NOT yet removed")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -899,28 +949,25 @@ rm(threshold_pct_counts_in_top_20_features_pre)
 gc()
 ```
 
-# Remove low quality clusters (3, 8, 12, 18, 21, 22, 24) and re-embed
+# Remove auto-flagged low-quality clusters and re-embed
 
 ```{r}
 # Check starting number of cells
 cat("Starting number of cells:", ncol(re_embed_filtered), "\n")
-cat("Cells in cluster 3:", sum(re_embed_filtered$seurat_clusters == 3), "\n")
-cat("Cells in cluster 8:", sum(re_embed_filtered$seurat_clusters == 8), "\n")
-cat("Cells in cluster 12:", sum(re_embed_filtered$seurat_clusters == 12), "\n")
-cat("Cells in cluster 18:", sum(re_embed_filtered$seurat_clusters == 18), "\n")
-cat("Cells in cluster 21:", sum(re_embed_filtered$seurat_clusters == 21), "\n")
-cat("Cells in cluster 22:", sum(re_embed_filtered$seurat_clusters == 22), "\n")
-cat("Cells in cluster 24:", sum(re_embed_filtered$seurat_clusters == 24), "\n")
-# cat("Total low-quality cells to remove:", sum(re_embed_filtered$seurat_clusters %in% c(5, 8, 12, 18, 20, 21, 24)), "\n\n") # old clusters
-cat("Total low-quality cells to remove:", sum(re_embed_filtered$seurat_clusters %in% c(3, 8, 12, 18, 21, 22, 24)), "\n\n")
+cat("Low-quality clusters flagged for removal:", paste(low_quality_clusters, collapse = ", "), "\n")
+cat("Total low-quality cells to remove:", sum(re_embed_filtered$seurat_clusters %in% low_quality_clusters), "\n\n")
 
 # save the existing seurat cluster assignments in the metadata
 re_embed_filtered$original_clusters_mt_dbl <- re_embed_filtered$seurat_clusters
 
 # Subset to remove low-quality clusters
-re_embed_no_low.qual <- subset(re_embed_filtered, 
-                          subset = seurat_clusters %in% c(3, 8, 12, 18, 21, 22, 24), 
+re_embed_no_low.qual <- subset(re_embed_filtered,
+                          subset = seurat_clusters %in% low_quality_clusters,
                           invert = TRUE)
+
+# Drop the now-unused cluster levels so downstream plots (VlnPlot etc.) don't
+# reserve empty x-axis slots for the removed clusters
+re_embed_no_low.qual$seurat_clusters <- droplevels(re_embed_no_low.qual$seurat_clusters)
 
 cat("Cells after low-quality removal:", ncol(re_embed_no_low.qual), "\n\n")
 
@@ -969,7 +1016,7 @@ p <- VlnPlot(re_embed_no_low.qual,
   labs(title = "Per Cluster Lower nFeature QC Thresholds",
        y = "nFeature_RNA",
        subtitle = paste("Threshold = median(log10(nFeature)) -", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only, no low quality (3, 8, 12, 18, 21, 22, 24) old clusters") +
+       caption = paste0("Filtered: <10% MT, singlets only, no low-quality clusters (", paste(low_quality_clusters, collapse = ", "), ") remaining")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -1049,7 +1096,7 @@ p <- VlnPlot(re_embed_no_low.qual,
   labs(title = "Per Cluster Lower nCounts QC Thresholds",
        y = "nCount_RNA",
        subtitle = paste("Threshold = median(log10(nCounts)) -", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only, no low quality (3, 8, 12, 18, 21, 22, 24) old clusters") +
+       caption = paste0("Filtered: <10% MT, singlets only, no low-quality clusters (", paste(low_quality_clusters, collapse = ", "), ") remaining")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -1128,7 +1175,7 @@ p <- VlnPlot(re_embed_no_low.qual,
   labs(title = "Per Cluster Lower featcount_dist QC Thresholds",
        y = "featcount_dist",
        subtitle = paste("Threshold = median(log10(featcount_dist)) +", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only, no low quality (3, 8, 12, 18, 21, 22, 24) old clusters") +
+       caption = paste0("Filtered: <10% MT, singlets only, no low-quality clusters (", paste(low_quality_clusters, collapse = ", "), ") remaining")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
@@ -1207,7 +1254,7 @@ p <- VlnPlot(re_embed_no_low.qual,
   labs(title = "Per Cluster Lower pct_counts_in_top_20_features QC Thresholds",
        y = "pct_counts_in_top_20_features",
        subtitle = paste("Threshold = median(pct_counts_in_top_20_features) +", n_mad_3, "× MAD"),
-       caption = "Filtered: <10% MT, singlets only, no low quality (3, 8, 12, 18, 21, 22, 24) old clusters") +
+       caption = paste0("Filtered: <10% MT, singlets only, no low-quality clusters (", paste(low_quality_clusters, collapse = ", "), ") remaining")) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1))
 
 # manually set the y-limit
