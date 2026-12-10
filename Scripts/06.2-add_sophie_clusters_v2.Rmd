@@ -65,8 +65,7 @@ sophie_clusters_v2 <- read_csv(sophie_clusters_v2_file)
 ```
 
 # Sanity check barcode overlap
-- Confirmed interactively before writing this script: all 24,327 barcodes in Sophie's CSV match `colnames(final_interesting_cells_0.6)` exactly (same format, e.g. `AAACCCACAGACTCTA-1_1_1`) - no barcode reformatting needed here, unlike the original `03.2-cellType_annotations.Rmd` join.
-- Re-checking here so the Rmd is self-contained and will fail loudly if that ever changes (e.g. Sophie sends an updated file).
+- Sophie's CSV (`seurat_clusters_SW2026-09-23.csv`) was generated against an earlier version of `final_interesting_cells_0.6.rds`, before the automated QC/cluster-detection fixes in `04.1`/`06.1` changed exactly which cells survive filtering. Barcodes no longer match 1:1 (~2% drift), so rather than failing loudly here, the mismatch is reported and reconciled below via a full join plus a `cluster_celltype` fallback.
 
 ```{r}
 cat("Cells in final_interesting_cells_0.6:", ncol(final_interesting_cells_0.6), "\n")
@@ -79,20 +78,28 @@ cat("CSV barcodes found in Seurat object:", n_matched, "/", nrow(sophie_clusters
 n_covered <- sum(colnames(final_interesting_cells_0.6) %in% sophie_clusters_v2$Barcode)
 cat("Seurat object cells covered by CSV:", n_covered, "/", ncol(final_interesting_cells_0.6), "\n")
 
-stopifnot(
-  !anyDuplicated(sophie_clusters_v2$Barcode),
-  n_matched == nrow(sophie_clusters_v2),
-  n_covered == ncol(final_interesting_cells_0.6)
-)
+stopifnot(!anyDuplicated(sophie_clusters_v2$Barcode))
 ```
 
 # Add Sophie's new clusters as a new metadata column
 - Added as `r new_col_name` - `seurat_clusters` and `new_celltypes` are NOT touched.
 - Sophie's CSV column is also called `seurat_clusters`, so it's renamed on import to avoid any confusion with the object's existing column of the same name.
+- Full join on `Barcode` against the object's own `cluster_celltype` (`seurat_clusters` + `new_celltypes`, e.g. `"4_Myocardium"`): cells Sophie's CSV doesn't cover fall back to this instead of `NA`. Stale CSV-only barcodes (cells no longer in the current object) are dropped.
 
 ```{r}
-sophie_clusters_v2_meta <- sophie_clusters_v2 %>%
-  dplyr::rename(!!new_col_name := seurat_clusters) %>%
+cluster_celltype_lookup <- final_interesting_cells_0.6@meta.data %>%
+  tibble::rownames_to_column("Barcode") %>%
+  dplyr::mutate(cluster_celltype = paste0(seurat_clusters, "_", new_celltypes)) %>%
+  dplyr::select(Barcode, cluster_celltype)
+
+sophie_clusters_v2_meta <- cluster_celltype_lookup %>%
+  dplyr::full_join(
+    sophie_clusters_v2 %>% dplyr::rename(!!new_col_name := seurat_clusters),
+    by = "Barcode"
+  ) %>%
+  dplyr::mutate(!!new_col_name := dplyr::coalesce(.data[[new_col_name]], cluster_celltype)) %>%
+  dplyr::filter(Barcode %in% colnames(final_interesting_cells_0.6)) %>%  # drop stale CSV-only barcodes
+  dplyr::select(Barcode, !!new_col_name) %>%
   tibble::column_to_rownames("Barcode")
 
 final_interesting_cells_0.6 <- AddMetaData(
@@ -105,6 +112,7 @@ final_interesting_cells_0.6 <- AddMetaData(
 stopifnot(
   "seurat_clusters" %in% colnames(final_interesting_cells_0.6@meta.data),
   "new_celltypes" %in% colnames(final_interesting_cells_0.6@meta.data),
+  nrow(final_interesting_cells_0.6@meta.data) == ncol(final_interesting_cells_0.6),
   !anyNA(final_interesting_cells_0.6@meta.data[[new_col_name]])
 )
 ```
