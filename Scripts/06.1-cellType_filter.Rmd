@@ -94,21 +94,82 @@ DimPlot(re_embed_no_low.qual,
         )
 ```
 
+## Marker-based detection of un-interesting cell types (RBC, Macrophage, Platelet)
+- Flags a cluster as RBC/Macrophage/Platelet if its average expression across the relevant marker panel (same gene lists as 05.1) is a high outlier (> median + k x MAD) relative to all other clusters. Inspection only at this stage - no cells are removed here.
+
+```{r}
+rbc_genes <- c("Hba-a1", "Hba-a2", "Hba-x", "Hbb-bh1", "Hbb-bs", "Hbb-bt", "Hbq1b")
+macrophage_genes <- c("Coro1a", "C3ar1", "Rac2", "C1qb", "Tyrobp")
+platelet_genes <- c("Nrgn", "Pf4", "Ppbp")
+
+k_mad <- 3  # MAD multiplier for marker-expression outlier detection (revisit if needed)
+
+# Average expression per cluster for each marker panel (normalised "data" layer)
+avg_expr <- AverageExpression(re_embed_no_low.qual,
+                               features = unique(c(rbc_genes, macrophage_genes, platelet_genes)),
+                               group.by = "seurat_clusters",
+                               assays = "RNA",
+                               layer = "data")$RNA
+
+# AverageExpression() prefixes purely-numeric group names with "g" (e.g. cluster 16 -> "g16");
+# strip it so these match the plain cluster labels in @meta.data for the join below
+colnames(avg_expr) <- sub("^g", "", colnames(avg_expr))
+
+panel_mean <- function(genes) colMeans(avg_expr[intersect(genes, rownames(avg_expr)), , drop = FALSE])
+
+cluster_celltype_summary <- tibble::tibble(
+    seurat_clusters      = colnames(avg_expr),
+    avg_rbc_expr         = panel_mean(rbc_genes),
+    avg_macrophage_expr  = panel_mean(macrophage_genes),
+    avg_platelet_expr    = panel_mean(platelet_genes)
+  ) %>%
+  dplyr::left_join(
+    re_embed_no_low.qual@meta.data %>%
+      dplyr::count(seurat_clusters, name = "n_cells") %>%
+      dplyr::mutate(seurat_clusters = as.character(seurat_clusters)),
+    by = "seurat_clusters"
+  ) %>%
+  dplyr::mutate(
+    rbc_outlier        = avg_rbc_expr        > median(avg_rbc_expr)        + k_mad * mad(avg_rbc_expr),
+    macrophage_outlier = avg_macrophage_expr > median(avg_macrophage_expr) + k_mad * mad(avg_macrophage_expr),
+    platelet_outlier   = avg_platelet_expr   > median(avg_platelet_expr)   + k_mad * mad(avg_platelet_expr),
+    uninteresting_cluster = rbc_outlier | macrophage_outlier | platelet_outlier
+  ) %>%
+  dplyr::arrange(dplyr::desc(uninteresting_cluster), as.integer(seurat_clusters))
+
+# Table of results for manual inspection
+cluster_celltype_summary
+
+# Write out for audit trail
+write_csv(cluster_celltype_summary,
+          file = file.path(out_dir, "06-cluster_marker_genes", "automated_uninteresting_cluster_detection.csv"))
+
+# Cluster list that WOULD be removed below (not yet applied to any subset)
+uninteresting_clusters <- cluster_celltype_summary %>%
+  dplyr::filter(uninteresting_cluster) %>%
+  dplyr::pull(seurat_clusters) %>%
+  as.integer() %>%
+  sort()
+
+uninteresting_clusters
+```
+
 # Remove un-interesting cell types (RBCs, platelets, macrophages)
 
 ```{r}
 # Check starting number of cells
 cat("Starting number of cells:", ncol(re_embed_no_low.qual), "\n")
-cat("Red Blood Cells:", sum(re_embed_no_low.qual$seurat_clusters %in% c(13, 20)), "\n")
-cat("Macrophages:", sum(re_embed_no_low.qual$seurat_clusters == 21), "\n")
-cat("Platelets:", sum(re_embed_no_low.qual$seurat_clusters == 23), "\n")
+cat("Un-interesting clusters flagged for removal (RBC/Macrophage/Platelet):", paste(uninteresting_clusters, collapse = ", "), "\n")
+cat("Total uninteresting cells to remove:", sum(re_embed_no_low.qual$seurat_clusters %in% uninteresting_clusters), "\n\n")
 
-cat("Total uninteresting cells to remove:", sum(re_embed_no_low.qual$seurat_clusters %in% c(13, 20, 21, 23)), "\n\n")
-
-# Subset to remove low-quality clusters
-re_embed_interesting_cells <- subset(re_embed_no_low.qual, 
-                          subset = seurat_clusters %in% c(13, 20, 21, 23), 
+# Subset to remove un-interesting clusters
+re_embed_interesting_cells <- subset(re_embed_no_low.qual,
+                          subset = seurat_clusters %in% uninteresting_clusters,
                           invert = TRUE)
+
+# Drop the now-unused cluster levels so downstream plots (DimPlot legend etc.)
+# don't reserve empty slots for the removed clusters
+re_embed_interesting_cells$seurat_clusters <- droplevels(re_embed_interesting_cells$seurat_clusters)
 
 cat("Number of interesting cells:", ncol(re_embed_interesting_cells), "\n\n")
 
@@ -412,15 +473,23 @@ DimPlot(re_embed_interesting_cells_0.6,
   ) +
   NoLegend()
 
+# Cell counts per cell type (Sophie's manual annotation) before remapping to new clusters
+sophie_celltype_counts <- re_embed_interesting_cells_0.6@meta.data %>%
+  dplyr::count(sophie_celltype_clean, name = "n_cells") %>%
+  dplyr::mutate(pct_of_total = round(100 * n_cells / sum(n_cells), 2)) %>%
+  dplyr::arrange(dplyr::desc(n_cells))
+
+sophie_celltype_counts
+
 # Remap the cell types to the new seurat clusters
 re_embed_interesting_cells_0.6@meta.data <- re_embed_interesting_cells_0.6@meta.data %>%
   dplyr::mutate(
     new_celltypes = case_when(
-      seurat_clusters %in% c(4, 9, 12) ~ "Myocardium",
-      seurat_clusters %in% c(1, 13) ~ "VSMC",
-      seurat_clusters %in% c(7, 14) ~ "Epicardium",
-      seurat_clusters %in% c(0, 2, 3, 5, 8, 10) ~ "Mesenchyme",
-      seurat_clusters %in% c(6, 11, 15, 16) ~ "Endocardium",
+      seurat_clusters %in% c(4, 10, 13) ~ "Myocardium",
+      seurat_clusters %in% c(5, 6, 14) ~ "VSMC",
+      seurat_clusters %in% c(9, 15) ~ "Epicardium",
+      seurat_clusters %in% c(0, 1, 2, 3, 8, 12) ~ "Mesenchyme",
+      seurat_clusters %in% c(7, 11, 16, 17) ~ "Endocardium",
       TRUE ~ "Other/Unknown"   # safety catch for any missing clusters
       )
     )
@@ -440,10 +509,10 @@ umap_newSophieCellType <- DimPlot(re_embed_interesting_cells_0.6,
         repel = TRUE,
         label.size = 6) + 
   scale_color_manual(values = c("Myocardium" = "#E41A1C",
-                                "VSMC" = "#377EB8", 
-                                "Epicardium" = "#4DAF4A",
-                                "Mesenchyme" = "#984EA3", 
-                                "Endocardium" = "#FF7F00",
+                                "Endocardium" = "#377EB8", 
+                                "Mesenchyme" = "#4DAF4A",
+                                "VSMC" = "#984EA3", 
+                                "Epicardium" = "#FF7F00",
                                 "Other/Unknown" = "grey70"))
 save_if(umap_newSophieCellType,
            filename = file.path(out_dir, "06-cluster_marker_genes", "06-umap.re_embed_interesting_cells.umap_newSophieCellType.png"),
@@ -479,11 +548,11 @@ df$new_celltypes <- factor(
 
 df$cluster_celltype <- factor(
   df$cluster_celltype,
-  levels = c("0_Mesenchyme", "2_Mesenchyme", "3_Mesenchyme", "5_Mesenchyme", "8_Mesenchyme", "10_Mesenchyme",
-             "4_Myocardium", "9_Myocardium", "12_Myocardium",
-             "6_Endocardium", "11_Endocardium", "15_Endocardium", "16_Endocardium",
-             "7_Epicardium","14_Epicardium",
-             "1_VSMC", "13_VSMC"))
+  levels = c("0_Mesenchyme", "1_Mesenchyme", "2_Mesenchyme", "3_Mesenchyme", "8_Mesenchyme", "12_Mesenchyme",
+             "4_Myocardium", "10_Myocardium", "13_Myocardium",
+             "5_VSMC", "6_VSMC", "14_VSMC",
+             "7_Endocardium",  "11_Endocardium", "16_Endocardium", "17_Endocardium",
+             "9_Epicardium", "15_Epicardium"))
 
 
 # quick check
@@ -572,24 +641,29 @@ save_if(umap_newSophieCellType_orig.ident,
            height = 8)
 
 cluster_celltype_cols <- c(
-  "0_Mesenchyme" = "midnightblue",
-  "2_Mesenchyme" = "darkolivegreen1",
-  "3_Mesenchyme" = "royalblue3",
-  "5_Mesenchyme" = "royalblue4",
+  "0_Mesenchyme" = "midnightblue", 
+  "1_Mesenchyme" = "darkolivegreen1",
+  "2_Mesenchyme" = "royalblue3",
+  "3_Mesenchyme" = "royalblue4",
   "8_Mesenchyme" = "turquoise3",
-  "10_Mesenchyme" = "chartreuse1",
+  "12_Mesenchyme" = "chartreuse1",
+  
   "4_Myocardium" = "darkorange",
-  "9_Myocardium" = "royalblue1",
-  "12_Myocardium" = "darkgoldenrod1",
-  "6_Endocardium" = "darkblue",
+  "10_Myocardium" = "royalblue1", 
+  "13_Myocardium" = "darkgoldenrod1",
+  
+  "5_VSMC" = "springgreen",
+  "6_VSMC" = "red",
+  "14_VSMC" = "darkorchid",
+  
+  "7_Endocardium" = "darkblue",
   "11_Endocardium" = "firebrick3",
-  "15_Endocardium" = "aquamarine",
-  "16_Endocardium" = "lightcoral",
-  "7_Epicardium" = "cyan3",
-  "14_Epicardium" = "mediumspringgreen",
-  "1_VSMC" = "springgreen",
-  "13_VSMC" = "red"
-  )
+  "16_Endocardium" = "aquamarine",
+  "17_Endocardium" = "lightcoral",
+  
+  "9_Epicardium" = "cyan3", 
+  "15_Epicardium" = "mediumspringgreen") 
+  
 
 ggplot(df,
        aes(x = orig.ident,
