@@ -1,0 +1,252 @@
+---
+title: "06.2a-plots_for_paper"
+author: "Melanie Smith"
+date: "2026-12-10"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+set.seed(42)
+```
+
+# Clean-up environment
+
+```{r}
+rm(list = ls(all.names = TRUE)) # will clear all objects includuing hidden objects
+gc() # free up memory and report the memory usage
+options(max.print = .Machine$integer.max,
+        scipen = 999,
+        stringsAsFactors = FALSE,
+        dplyr.summarise.inform = FALSE) # Print everything without truncation, avoid scientific notation, keep strings as characters, silence dplyr’s “grouped output” informational messages
+set.seed(42) # set seed for reproducibility
+```
+
+# Load Libraries
+
+```{r}
+# Core tidyverse
+library(tidyverse)
+library(tibble)
+library(dplyr)
+library(tidyr)
+
+# additional plotting
+library(RColorBrewer)
+
+# Single Cell
+library(Seurat) # Seurat (relies on dplyr/tidyr, so load after tidyverse)
+```
+
+# Set project directories and file paths
+
+```{r}
+project_name <- "20251104_sophieWiszniak_ncc_pa"
+
+base_repo_dir <- "/home/melanie-smith/workDir/sophieWiszniak"
+project_repo_dir <- file.path(base_repo_dir, project_name)
+out_dir <- file.path(project_repo_dir, "outDir")
+downloads <- file.path(project_repo_dir, "downloads")
+
+cell_type_object_path <- file.path(out_dir, "06-cluster_marker_genes", "final_interesting_cells_0.6.rds")
+
+plots_out_dir <- file.path(out_dir, "06.2a-plots_for_paper")
+dir.create(plots_out_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+# Load required objects
+- `final_interesting_cells_0.6.rds` is the canonical, Sophie-matched final object (see `06.2-add_sophie_clusters_v2.Rmd`) - loaded as-is, no re-embedding/re-clustering.
+
+```{r}
+final_interesting_cells_0.6 <- readRDS(file = cell_type_object_path)
+
+stopifnot(inherits(final_interesting_cells_0.6, "Seurat"))
+```
+
+# UMAPs
+
+## UMAP - Seurat clusters
+
+```{r}
+umap_seurat_clusters <- DimPlot(final_interesting_cells_0.6,
+        reduction = "umap",
+        group.by = "seurat_clusters",
+        label = TRUE,
+        repel = TRUE,
+        label.size = 6) +
+  NoLegend() +
+  labs(title = "UMAP - Seurat clusters")
+
+umap_seurat_clusters
+
+ggsave(umap_seurat_clusters,
+       filename = file.path(plots_out_dir, "06.2a-umap.seurat_clusters.png"),
+       width = 8,
+       height = 8)
+```
+
+## UMAP - Broad cell types
+
+```{r}
+umap_broad_celltypes <- DimPlot(final_interesting_cells_0.6,
+        reduction = "umap",
+        group.by = "new_celltypes",
+        label = TRUE,
+        repel = TRUE,
+        label.size = 6) +
+  NoLegend() +
+  labs(title = "UMAP - Broad cell types")
+
+umap_broad_celltypes
+
+ggsave(umap_broad_celltypes,
+       filename = file.path(plots_out_dir, "06.2a-umap.broad_celltypes.png"),
+       width = 8,
+       height = 8)
+```
+
+## UMAP - Sophie's new annotations (v2)
+
+```{r}
+umap_sophie_v2 <- DimPlot(final_interesting_cells_0.6,
+        reduction = "umap",
+        group.by = "sophie_seurat_clusters_v2",
+        label = TRUE,
+        repel = TRUE,
+        label.size = 3) +
+  NoLegend() +
+  labs(title = "UMAP - Sophie's new annotations (v2)")
+
+umap_sophie_v2
+
+ggsave(umap_sophie_v2,
+       filename = file.path(plots_out_dir, "06.2a-umap.sophie_clusters_v2.png"),
+       width = 8,
+       height = 8)
+```
+
+# Stacked bar charts - cell counts per sample
+
+## Broad cell types
+
+```{r}
+df_celltype <- final_interesting_cells_0.6@meta.data %>%
+  dplyr::select(orig.ident, new_celltypes)
+
+# control the stacking order (match 06.1's dot plot order)
+df_celltype$new_celltypes <- factor(
+  df_celltype$new_celltypes,
+  levels = c("Mesenchyme", "Myocardium", "Endocardium", "Epicardium", "VSMC", "Other/Unknown"))
+
+celltype_cols <- c(
+  "Myocardium" = "#E41A1C",
+  "VSMC" = "#377EB8",
+  "Epicardium" = "#4DAF4A",
+  "Mesenchyme" = "#984EA3",
+  "Endocardium" = "#FF7F00",
+  "Other/Unknown" = "grey70"
+)
+
+barchart_broad_celltypes <- ggplot(df_celltype, aes(x = orig.ident, fill = new_celltypes)) +
+  geom_bar(position = "stack") +
+  scale_fill_manual(values = celltype_cols) +
+  labs(
+    x = "Sample",
+    y = "Number of cells",
+    fill = "Cell type",
+    title = "Cell type composition per sample",
+    subtitle = "Broad cell types"
+  ) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+barchart_broad_celltypes
+
+ggsave(barchart_broad_celltypes,
+       filename = file.path(plots_out_dir, "06.2a-barchart.broad_celltypes.png"),
+       width = 8,
+       height = 6)
+```
+
+## Sophie's new annotations (v2)
+
+- Colour palette: each broad cell type gets its own hue (matching the colours used for `new_celltypes` above), with subtypes within that cell type assigned shades of that hue - so related subtypes read as "the same colour family" and the overall composition is still easy to compare against the broad cell type plot. Levels are derived from the data (not hardcoded), grouped by lineage then by cluster number, so this keeps working if Sophie's labels change on a future re-run.
+
+```{r}
+library(RColorBrewer)
+
+lineage_hue <- c(
+  "Mesenchyme"  = "Purples",
+  "Myocardium"  = "Reds",
+  "Endocardium" = "Oranges",
+  "Epicardium"  = "Greens",
+  "VSMC"        = "Blues"
+)
+
+sophie_v2_lookup <- tibble::tibble(
+  label = sort(unique(final_interesting_cells_0.6$sophie_seurat_clusters_v2))
+) %>%
+  dplyr::mutate(
+    lineage = stringr::str_extract(label, "(?<=_)[A-Za-z]+"),
+    cluster_num = as.integer(stringr::str_extract(label, "^[0-9]+"))
+  ) %>%
+  dplyr::mutate(
+    lineage_order = dplyr::case_when(
+      lineage %in% names(lineage_hue) ~ match(lineage, names(lineage_hue)),
+      TRUE ~ length(lineage_hue) + 1L  # unrecognised labels (e.g. "filtered"/"uncertain") go last
+    )
+  ) %>%
+  dplyr::arrange(lineage_order, cluster_num)
+
+sophie_v2_cols <- sophie_v2_lookup %>%
+  dplyr::group_by(lineage) %>%
+  dplyr::mutate(
+    shade = {
+      n <- dplyr::n()
+      pal_name <- lineage_hue[[dplyr::first(lineage)]]
+      if (is.null(pal_name)) rep("grey70", n) else utils::tail(RColorBrewer::brewer.pal(max(n, 3), pal_name), n)
+    }
+  ) %>%
+  dplyr::ungroup()
+
+sophie_v2_palette <- setNames(sophie_v2_cols$shade, sophie_v2_cols$label)
+
+df_sophie_v2 <- final_interesting_cells_0.6@meta.data %>%
+  dplyr::select(orig.ident, sophie_seurat_clusters_v2) %>%
+  dplyr::mutate(sophie_seurat_clusters_v2 = factor(sophie_seurat_clusters_v2, levels = sophie_v2_lookup$label))
+
+barchart_sophie_v2 <- ggplot(df_sophie_v2, aes(x = orig.ident, fill = sophie_seurat_clusters_v2)) +
+  geom_bar(position = "fill") +
+  scale_fill_manual(values = sophie_v2_palette) +
+  labs(
+    x = "Sample",
+    y = "Number of cells",
+    fill = "Sophie's v2 cluster",
+    title = "Cell type composition per sample",
+    subtitle = "Sophie's new annotations (v2)"
+  ) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+barchart_sophie_v2
+
+ggsave(barchart_sophie_v2,
+       filename = file.path(plots_out_dir, "06.2a-barchart.sophie_clusters_v2.png"),
+       width = 10,
+       height = 6)
+```
+
+# Cell counts per sample for each v2 cluster
+
+```{r}
+sophie_v2_counts <- final_interesting_cells_0.6@meta.data %>%
+  dplyr::count(sophie_seurat_clusters_v2, orig.ident, name = "n_cells") %>%
+  tidyr::pivot_wider(names_from = orig.ident, values_from = n_cells, values_fill = 0) %>%
+  dplyr::mutate(sophie_seurat_clusters_v2 = factor(sophie_seurat_clusters_v2, levels = sophie_v2_lookup$label)) %>%
+  dplyr::arrange(sophie_seurat_clusters_v2)
+
+sophie_v2_counts
+
+write_csv(sophie_v2_counts,
+          file = file.path(plots_out_dir, "06.2a-cell_counts.sophie_clusters_v2_by_sample.csv"))
+```
