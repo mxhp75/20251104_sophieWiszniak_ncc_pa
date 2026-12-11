@@ -253,6 +253,52 @@ save_if(egfp_split_sample_plot,
         height = 6)
 ```
 
+# EGFP-positive cell counts by cell type
+
+## Full dataset
+
+```{r}
+egfp_by_celltype <- full_object@meta.data %>%
+  dplyr::filter(EGFP_positive) %>%
+  dplyr::count(new_celltypes, name = "n_egfp_positive") %>%
+  dplyr::arrange(dplyr::desc(n_egfp_positive))
+
+print(egfp_by_celltype)
+```
+
+## Per sample
+
+```{r}
+egfp_by_celltype_sample <- full_object@meta.data %>%
+  dplyr::filter(EGFP_positive) %>%
+  dplyr::count(orig.ident, new_celltypes, name = "n_egfp_positive") %>%
+  tidyr::pivot_wider(names_from = orig.ident, values_from = n_egfp_positive, values_fill = 0)
+
+# add the total number of cells (not just EGFP-positive) of each cell type, per sample
+total_by_celltype_sample <- full_object@meta.data %>%
+  dplyr::count(orig.ident, new_celltypes, name = "n_total") %>%
+  tidyr::pivot_wider(names_from = orig.ident, values_from = n_total, values_fill = 0,
+                      names_glue = "{orig.ident}_total")
+
+egfp_by_celltype_sample <- egfp_by_celltype_sample %>%
+  dplyr::left_join(total_by_celltype_sample, by = "new_celltypes")
+
+print(egfp_by_celltype_sample)
+```
+
+## Composition of the EGFP-positive population
+- Of all EGFP-positive cells (any sample), how many and what percentage fall in each cell type.
+
+```{r}
+egfp_celltype_composition <- full_object@meta.data %>%
+  dplyr::filter(EGFP_positive) %>%
+  dplyr::count(new_celltypes, name = "n_cells") %>%
+  dplyr::mutate(pct_of_egfp_positive = round(100 * n_cells / sum(n_cells), 1)) %>%
+  dplyr::arrange(dplyr::desc(n_cells))
+
+print(egfp_celltype_composition)
+```
+
 # Cell type counts (QC before subsetting)
 
 ```{r}
@@ -335,6 +381,61 @@ gc()
 Reductions(re_embed_subset_obj)
 ```
 
+# EGFP+ cells on the Mesenchyme-only UMAP, by sample
+- UMAP counterpart to `14.17-mesenchyme_egfp_fdg_by_sample.py`'s FDG-by-sample plot - same EGFP+/EGFP- convention (green/light grey), same per-sample split, but on this script's own `umap_endo_mesen` embedding (re-embedded here, not the merged velocity object's embedding) instead of the FDG.
+
+```{r}
+mesenchyme_only <- subset(re_embed_subset_obj, subset = new_celltypes == "Mesenchyme")
+
+mesenchyme_only$EGFP_status <- factor(
+  ifelse(mesenchyme_only$EGFP_positive, "EGFP+", "EGFP-"),
+  levels = c("EGFP-", "EGFP+")
+)
+
+egfp_status_cols <- c("EGFP-" = "#D3D3D3", "EGFP+" = "#2CA02C")
+
+egfp_enrichment_dir <- file.path(out_dir, "endocardial_mesenchymal_egfp", "egfp_enrichment")
+dir.create(egfp_enrichment_dir, recursive = TRUE, showWarnings = FALSE)
+
+samples <- c("e11_control", "e11_ko", "e12_control", "e12_ko")
+
+mesenchyme_egfp_umap_panels <- lapply(seq_along(samples), function(i) {
+  sample_ID <- samples[i]
+  sample_subset <- subset(mesenchyme_only, subset = orig.ident == sample_ID)
+
+  p <- DimPlot(
+      sample_subset,
+      reduction = "umap_endo_mesen",
+      group.by  = "EGFP_status",
+      cols      = egfp_status_cols
+    ) +
+    labs(
+      title    = sample_ID,
+      subtitle = paste0("n=", ncol(sample_subset), ", EGFP+=", sum(sample_subset$EGFP_positive))
+    )
+
+  if (i < length(samples)) p <- p + NoLegend()
+
+  p
+})
+
+mesenchyme_egfp_umap <- patchwork::wrap_plots(mesenchyme_egfp_umap_panels, ncol = 2) +
+  patchwork::plot_annotation(
+    title = "EGFP+ cells on the Mesenchyme-only UMAP, by sample",
+    caption = "endo/mesen re-embed — gene level"
+  )
+
+print(mesenchyme_egfp_umap)
+
+save_if(mesenchyme_egfp_umap,
+        filename = file.path(egfp_enrichment_dir, "all_samples_mesenchyme_egfp_umap_by_sample.png"),
+        width = 14,
+        height = 12)
+
+rm(mesenchyme_only)
+gc()
+```
+
 # EndMT Module Scoring
 
 ## Define EndMT gene sets
@@ -390,6 +491,81 @@ for (set_name in names(gene_sets)) {
     re_embed_subset_obj
   })
 }
+```
+
+## EndMT gene set dot plot, by Sophie's v2 cell types
+
+```{r endmt-dotplot}
+endmt_gene_sets <- list(
+  # Apln/Irx5/Tgfbr3 and Sema3c/Plxna2/Itga4/Sema3d/Vegfa added here for the
+  # dot plot only - genes_EndMT_endocardial/genes_EndMT_mesenchyme
+  # themselves (used for module scoring above) are left unchanged.
+  Endocardial = c(genes_EndMT_endocardial, "Apln", "Irx5", "Tgfbr3"),
+  Transition  = genes_EndMT_transition,
+  Mesenchyme  = c(genes_EndMT_mesenchyme, "Sema3c", "Plxna2", "Itga4", "Sema3d", "Vegfa"),
+  Notch       = genes_EndMT_Notch,
+  TGFb        = genes_EndMT_TGFb
+)
+
+# DotPlot can't facet the same gene under two different gene-set groups
+# (e.g. Hey1/Hey2 appear in both Endocardial and Notch, Notch1/Notch2/Snai2
+# in both Transition and Notch, Tgfb2/Tgfb3/Bmp2 in both Transition and
+# TGFb, Twist1 in both Transition and Mesenchyme) - keep each gene only
+# under the first group it appears in.
+seen <- character(0)
+endmt_gene_sets <- lapply(endmt_gene_sets, function(genes) {
+  genes_unique <- setdiff(genes, seen)
+  seen <<- c(seen, genes_unique)
+  genes_unique
+})
+
+# Order groups (Endocardium lineage first = bottom of the y-axis, then
+# Mesenchyme), within each lineage by cluster number - ggplot puts the
+# first factor level at the bottom of a discrete axis. Stored under a new
+# column so the original sophie_seurat_clusters_v2 column (used elsewhere
+# in this script) is left untouched.
+sophie_v2_order <- tibble::tibble(
+  label = sort(unique(re_embed_subset_obj$sophie_seurat_clusters_v2))
+) %>%
+  dplyr::mutate(
+    lineage     = stringr::str_extract(label, "(?<=_)[A-Za-z]+"),
+    cluster_num = as.integer(stringr::str_extract(label, "^[0-9]+"))
+  ) %>%
+  dplyr::mutate(
+    lineage_order = dplyr::case_when(
+      lineage == "Endocardium" ~ 1L,
+      lineage == "Mesenchyme"  ~ 2L,
+      TRUE ~ 3L
+    )
+  ) %>%
+  dplyr::arrange(lineage_order, cluster_num)
+
+re_embed_subset_obj$sophie_v2_ordered <- factor(
+  re_embed_subset_obj$sophie_seurat_clusters_v2,
+  levels = sophie_v2_order$label
+)
+
+endmt_dotplot <- DotPlot(
+    re_embed_subset_obj,
+    features = endmt_gene_sets,
+    group.by = "sophie_v2_ordered"
+  ) +
+  RotatedAxis() +
+  scale_colour_gradientn(
+    colours = rev(RColorBrewer::brewer.pal(11, "Spectral")),
+    name = "Average Expression"
+  ) +
+  labs(
+    title   = "EndMT gene sets by Sophie's v2 cell types",
+    caption = "Endocardium + Mesenchyme subset — gene level"
+  )
+
+print(endmt_dotplot)
+
+save_if(endmt_dotplot,
+        filename = file.path(out_dir, "gene_level", "14.1-dotplot.endmt_genesets.sophie_clusters_v2.png"),
+        width = 16,
+        height = 8)
 ```
 
 # Metabolic State Module Scoring
@@ -940,6 +1116,31 @@ print(cellCycle_feature)
 
 save_if(cellCycle_feature,
         filename = file.path(out_dir, "gene_level", "umap_signatures", "14.1-umap.re_embed.cellCycle.png"),
+        width = 8,
+        height = 8)
+```
+
+# UMAP coloured by Sophie's v2 cell types
+
+```{r}
+umap_sophie_v2 <- DimPlot(
+    re_embed_subset_obj,
+    reduction = "umap_endo_mesen",
+    group.by = "sophie_seurat_clusters_v2",
+    label = TRUE,
+    repel = TRUE,
+    label.size = 4
+    ) +
+    labs(
+      title = "endo/mesen re-embed (Sophie's v2 cell types)",
+      caption = "gene level"
+    ) +
+    NoLegend()
+
+print(umap_sophie_v2)
+
+save_if(umap_sophie_v2,
+        filename = file.path(out_dir, "gene_level", "umap_signatures", "14.1-umap.re_embed.sophie_clusters_v2.png"),
         width = 8,
         height = 8)
 ```
