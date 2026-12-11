@@ -112,6 +112,7 @@ def plot_velocity_split(adata, basis, basis_title, split_col, split_values, nrow
 
 genotypes = ["control", "Mib1_KO"]
 samples = ["e11_control", "e11_ko", "e12_control", "e12_ko"]
+stages = ["e11", "e12"]
 
 plot_velocity_split(
     adata, "draw_graph_fa", "FDG", "genotype", genotypes, 1, 2, (16, 7),
@@ -122,12 +123,20 @@ plot_velocity_split(
     f"all_samples_velocity_fdg_{pcs}_{neighbours}_{count_level}_{paga_group}_by_sample.png"
 )
 plot_velocity_split(
+    adata, "draw_graph_fa", "FDG", "stage", stages, 1, 2, (16, 7),
+    f"all_samples_velocity_fdg_{pcs}_{neighbours}_{count_level}_{paga_group}_by_stage.png"
+)
+plot_velocity_split(
     adata, "umap_spliced", "UMAP", "genotype", genotypes, 1, 2, (16, 7),
     f"all_samples_velocity_umap_{count_level}_{paga_group}_by_genotype.png"
 )
 plot_velocity_split(
     adata, "umap_spliced", "UMAP", "orig.ident", samples, 2, 2, (16, 14),
     f"all_samples_velocity_umap_{count_level}_{paga_group}_by_sample.png"
+)
+plot_velocity_split(
+    adata, "umap_spliced", "UMAP", "stage", stages, 1, 2, (16, 7),
+    f"all_samples_velocity_umap_{count_level}_{paga_group}_by_stage.png"
 )
 
 #-----------------------------------------------------------------------------------
@@ -166,7 +175,6 @@ for basis, basis_label, extra in [
 # (unlike scv.pl.scatter) accepts vmin/vmax directly.
 #-----------------------------------------------------------------------------------
 
-stages = ["e11", "e12"]
 ncc_genes = ["Plxna2", "Sema3c"]
 
 def plot_expression_split(adata, basis, basis_title, gene, vmin, vmax, split_col, split_values, nrows, ncols, figsize, filename):
