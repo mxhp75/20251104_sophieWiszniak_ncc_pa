@@ -28,6 +28,7 @@ downloads/
 outDir/
 rawData/
 old_outDir
+cell_cycle_investigation/outDir/
 
 # old files from Joe that I don't want to track
 joe_files/
