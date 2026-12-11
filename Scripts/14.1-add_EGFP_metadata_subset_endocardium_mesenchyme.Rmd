@@ -553,8 +553,13 @@ endmt_dotplot <- DotPlot(
   RotatedAxis() +
   scale_colour_gradientn(
     colours = rev(RColorBrewer::brewer.pal(11, "Spectral")),
-    name = "Average Expression"
+    name = "Scaled avg. expression (z-score)"
   ) +
+  # DotPlot() already bakes in its own guides(colour = guide_colorbar(title =
+  # "Average Expression")) call - an explicit guide title like that overrides
+  # a scale's `name=`, so the legend title above has no effect unless we
+  # override the guide directly here too.
+  guides(colour = guide_colorbar(title = "Scaled avg. expression (z-score)")) +
   labs(
     title   = "EndMT gene sets by Sophie's v2 cell types",
     caption = "Endocardium + Mesenchyme subset — gene level"
