@@ -256,7 +256,7 @@ save_if(egfp_split_sample_plot,
 # EGFP-positive cell counts by cell type
 
 ## Full dataset
-
+- broad cell types
 ```{r}
 egfp_by_celltype <- full_object@meta.data %>%
   dplyr::filter(EGFP_positive) %>%
@@ -264,6 +264,21 @@ egfp_by_celltype <- full_object@meta.data %>%
   dplyr::arrange(dplyr::desc(n_egfp_positive))
 
 print(egfp_by_celltype)
+```
+- Sophie's v2 sub-types
+```{r}
+egfp_by_v2_subtype <- full_object@meta.data %>%
+  dplyr::filter(EGFP_positive) %>%
+  dplyr::count(sophie_seurat_clusters_v2, name = "n_egfp_positive") %>%
+  dplyr::arrange(dplyr::desc(n_egfp_positive)) %>%
+  dplyr::full_join(., full_object@meta.data %>%
+                     dplyr::count(sophie_seurat_clusters_v2, name = "n_cells")) %>%
+  dplyr::mutate(across(everything(), ~replace_na(.x, 0))) %>%
+  dplyr::mutate(., percent_egfp_pos = round(n_egfp_positive/n_cells*100, 2)) %>%
+  dplyr::mutate(., percent_of_egfp_positive_cells = round(n_egfp_positive/sum(n_egfp_positive)*100, 2))
+
+
+print(egfp_by_v2_subtype)
 ```
 
 ## Per sample
