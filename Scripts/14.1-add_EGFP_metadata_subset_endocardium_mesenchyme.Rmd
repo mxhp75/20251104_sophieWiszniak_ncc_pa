@@ -277,8 +277,34 @@ egfp_by_v2_subtype <- full_object@meta.data %>%
   dplyr::mutate(., percent_egfp_pos = round(n_egfp_positive/n_cells*100, 2)) %>%
   dplyr::mutate(., percent_of_egfp_positive_cells = round(n_egfp_positive/sum(n_egfp_positive)*100, 2))
 
-
 print(egfp_by_v2_subtype)
+```
+- Sophie's v2 sub-types + orig.ident
+```{r}
+orig_ident <- unique(full_object@meta.data$orig.ident)
+
+egfp_by_sample <- lapply(orig_ident, function(i) {
+
+  full_object@meta.data %>%
+    dplyr::filter(orig.ident == i) %>%
+    dplyr::filter(EGFP_positive) %>%
+    dplyr::count(sophie_seurat_clusters_v2, name = "n_egfp_positive") %>%
+    dplyr::full_join(
+      full_object@meta.data %>%
+        dplyr::filter(orig.ident == i) %>%
+        dplyr::count(sophie_seurat_clusters_v2, name = "n_cells"),
+      by = "sophie_seurat_clusters_v2"
+    ) %>%
+    dplyr::mutate(
+      dplyr::across(where(is.numeric), ~ tidyr::replace_na(.x, 0))
+    ) %>%
+    dplyr::arrange(
+      match(sophie_seurat_clusters_v2,
+            egfp_by_v2_subtype$sophie_seurat_clusters_v2)
+    )
+
+})
+names(egfp_by_sample) <- orig_ident
 ```
 
 ## Per sample
